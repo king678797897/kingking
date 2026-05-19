@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+   <title>VoxelCraft Mobile</title>
+   <script src="https://cdn.tailwindcss.com"></script>
+   <style>
+       @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+
+       body {
+           font-family: 'Inter', sans-serif;
+           overflow: hidden;
+           background-color: #000;
+           touch-action: none; /* Prevent browser zooming/scrolling */
+       }
+
+       /* Custom Animations */
+       @keyframes pulse-opacity {
+           0%, 100% { opacity: 0.8; }
+           50% { opacity: 0.5; }
+       }
+
+       @keyframes pop-in {
+           0% { transform: scale(0.8); opacity: 0; }
+           100% { transform: scale(1); opacity: 1; }
+       }
+
+       .animate-pop {
+           animation: pop-in 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+       }
+
+       /* Joystick Styles */
+       #joystick-zone {
+           position: absolute;
+           bottom: 80px;
+           left: 80px;
+           width: 140px;
+           height: 140px;
+           transform: translate(-50%, 50%);
+           pointer-events: auto;
+       }
+
+       #joystick-knob {
+           position: absolute;
+           top: 50%;
+           left: 50%;
+           width: 60px;
+           height: 60px;
+           background: rgba(255, 255, 255, 0.3);
+           border: 2px solid rgba(255, 255, 255, 0.6);
+           border-radius: 50%;
+           transform: translate(-50%, -50%);
+           backdrop-filter: blur(4px);
+           transition: transform 0.1s, background 0.2s;
+           box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+       }
+
+       #joystick-zone:active #joystick-knob {
+           background: rgba(255, 255, 255, 0.5);
+       }
+
+       /* Crosshair */
+       #crosshair {
+           position: absolute;
+           top: 50%;
+           left: 50%;
+           width: 24px;
+           height: 24px;
+           transform: translate(-50%, -50%);
+           pointer-events: none;
+           mix-blend-mode: difference;
+       }
+
+       /* Action Buttons */
+       .action-btn {
+           background: rgba(255, 255, 255, 0.15);
+           backdrop-filter: blur(8px);
+           border: 1px solid rgba(255, 255, 255, 0.3);
+           transition: all 0.1s ease;
+           active: scale-95;
+       }
+       
+       .action-btn:active {
+           background: rgba(255, 255, 255, 0.4);
+           transform: scale(0.95);
+       }
+
+       /* Quick Select Bar */
+       .slot {
+           transition: all 0.2s ease;
+           border-bottom: 4px solid transparent;
+       }
+       .slot.active {
+           background: rgba(255, 255, 255, 0.25);
+           border-bottom: 4px solid #fff;
+           transform: translateY(-5px);
+       }
+
+       /* Range Slider Styling */
+       input[type=range] {
+           -webkit-appearance: none;
+           background: transparent;
+       }
+       input[type=range]::-webkit-slider-thumb {
+           -webkit-appearance: none;
+           height: 20px;
+           width: 20px;
+           border-radius: 50%;
+           background: #ffffff;
+           cursor: pointer;
+           margin-top: -8px;
+           box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+       }
+       input[type=range]::-webkit-slider-runnable-track {
+           width: 100%;
+           height: 4px;
+           cursor: pointer;
+           background: rgba(255,255,255,0.3);
+           border-radius: 2px;
+       }
+
+       /* CRT Scanline Effect Overlay */
+       .scanlines {
+           background: linear-gradient(
+               to bottom,
+               rgba(255,255,255,0),
+               rgba(255,255,255,0) 50%,
+               rgba(0,0,0,0.1) 50%,
+               rgba(0,0,0,0.1)
+           );
+           background-size: 100% 4px;
+           pointer-events: none;
+       }
+   </style>
+</head>
+<body class="text-white h-screen w-screen overflow-hidden select-none">
+
+   <!-- 3D Game Canvas -->
+   <canvas id="gameCanvas" class="absolute top-0 left-0 w-full h-full z-0"></canvas>
+
+   <!-- CRT Effect -->
+   <div class="absolute inset-0 z-10 scanlines opacity-20 pointer-events-none"></div>
+
+   <!-- UI Layer -->
+   <div id="ui-layer" class="absolute inset-0 z-20 flex flex-col justify-between pointer-events-none transition-opacity duration-300">
+       
+       <!-- Top Bar -->
+       <div class="flex justify-between items-start p-4 pt-6 bg-gradient-to-b from-black/60 to-transparent">
+           <!-- Settings Button -->
+           <button id="btn-settings" class="pointer-events-auto p-3 rounded-xl bg-white/10 backdrop-blur-md border border-white/20 hover:bg-white/20 transition-colors group">
+               <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white group-hover:rotate-90 transition-transform duration-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+               </svg>
+           </button>
+
+           <!-- Game Info -->
+           <div class="flex flex-col items-center">
+               <h1 class="text-xl font-bold tracking-wider drop-shadow-md">VOXELCRAFT</h1>
+               <div class="flex items-center gap-2 mt-1 bg-black/30 px-3 py-1 rounded-full backdrop-blur-sm border border-white/10">
+                   <div id="current-block-icon" class="w-3 h-3 bg-green-500 rounded-sm shadow-[0_0_10px_rgba(34,197,94,0.8)]"></div>
+                   <span id="current-block-name" class="text-xs font-mono text-gray-200">Grass Block</span>
+               </div>
+           </div>
+
+           <!-- Placeholder for symmetry or extra icons -->
+           <div class="w-12"></div>
+       </div>
+
+       <!-- Center Crosshair -->
+       <div id="crosshair">
+           <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+               <circle cx="12" cy="12" r="10" opacity="0.5"></circle>
+               <line x1="12" y1="8" x2="12" y2="12"></line>
+               <line x1="12" y1="16" x2="12" y2="16.01"></line>
+               <line x1="8" y1="12" x2="8" y2="12.01"></line>
+               <line x1="16" y1="12" x2="16" y2="12.01"></line>
+           </svg>
+       </div>
+
+       <!-- Bottom Controls -->
+       <div class="relative w-full h-48 pointer-events-none">
+           
+           <!-- Joystick Zone -->
+           <div id="joystick-zone" class="pointer-events-auto">
+               <div id="joystick-knob"></div>
+           </div>
+
+           <!-- Action Buttons -->
+           <div class="absolute bottom-8 right-6 flex flex-col gap-4 items-end pointer-events-auto">
+               <!-- Destroy -->
+               <button id="btn-destroy" class="action-btn w-16 h-16 rounded-full flex items-center justify-center shadow-lg active:scale-95">
+                   <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                   </svg>
+               </button>
+               
+               <div class="flex gap-4">
+                   <!-- Place -->
+                   <button id="btn-place" class="action-btn w-14 h-14 rounded-full flex items-center justify-center shadow-lg active:scale-95">
+                       <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                       </svg>
+                   </button>
+                   <!-- Jump -->
+                   <button id="btn-jump" class="action-btn w-14 h-14 rounded-full flex items-center justify-center shadow-lg active:scale-95">
+                       <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                       </svg>
+                   </button>
+               </div>
+           </div>
+
+           <!-- Quick Select Bar -->
+           <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex gap-2 bg-black/40 backdrop-blur-md p-2 rounded-2xl border border-white/10 pointer-events-auto">
+               <div class="slot active w-12 h-12 bg-white/10 rounded-lg flex items-center justify-center cursor-pointer" data-type="grass" data-color="bg-green-500" data-name="Grass">
+                   <div class="w-8 h-8 bg-green-500 rounded shadow-inner"></div>
+               </div>
+               <div class="slot w-12 h-12 bg-white/10 rounded-lg flex items-center justify-center cursor-pointer" data-type="dirt" data-color="bg-amber-700" data-name="Dirt">
+                   <div class="w-8 h-8 bg-amber-700 rounded shadow-inner"></div>
+               </div>
+               <div class="slot w-12 h-12 bg-white/10 rounded-lg flex items-center justify-center cursor-pointer" data-type="stone" data-color="bg-gray-500" data-name="Stone">
+                   <div class="w-8 h-8 bg-gray-500 rounded shadow-inner"></div>
+               </div>
+               <div class="slot w-12 h-12 bg-white/10 rounded-lg flex items-center justify-center cursor-pointer" data-type="wood" data-color="bg-amber-900" data-name="Wood">
+                   <div class="w-8 h-8 bg-amber-900 rounded shadow-inner"></div>
+               </div>
+               <div class="slot w-12 h-12 bg-white/10 rounded-lg flex items-center justify-center cursor-pointer" data-type="diamond" data-color="bg-cyan-400" data-name="Diamond">
+                   <div class="w-8 h-8 bg-cyan-400 rounded shadow-[0_0_10px_rgba(34,211,238,0.6)]"></div>
+               </div>
+           </div>
+       </div>
+   </div>
+
+   <!-- Settings Modal -->
+   <div id="settings-modal" class="absolute inset-0 z-50 bg-black/80 backdrop-blur-lg flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+       <div class="bg-gray-900/90 border border-white/20 p-8 rounded-3xl w-11/12 max-w-sm transform scale-95 transition-transform duration-300 shadow-2xl">
+           <h2 class="text-2xl font-bold mb-6 text-center bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-500">Settings</h2>
+           
+           <div class="space-y-6">
+               <!-- UI Transparency -->
+               <div>
+                   <div class="flex justify-between mb-2">
+                       <label class="text-sm text-gray-300">UI Opacity</label>
+                       <span id="opacity-val" class="text-sm text-gray-400">90%</span>
+                   </div>
+                   <input type="range" id="ui-opacity" min="0" max="100" value="90" class="w-full">
+               </div>
+
+               <!-- Lighting Effects -->
+               <div class="flex items-center justify-between">
+                   <label class="text-sm text-gray-300">Fancy Lighting</label>
+                   <button id="toggle-lighting" class="w-12 h-6 rounded-full bg-green-500 relative transition-colors duration-300">
+                       <div class="absolute right-1 top-1 w-4 h-4 bg-white rounded-full shadow-md transition-transform duration-300"></div>
+                   </button>
+               </div>
+
+               <!-- Sensitivity -->
+               <div>
+                   <div class="flex justify-between mb-2">
+                       <label class="text-sm text-gray-300">Look Sensitivity</label>
+                   </div>
+                   <input type="range" id="sensitivity" min="1" max="10" value="5" class="w-full">
+               </div>
+           </div>
+
+           <button id="btn-continue" class="mt-8 w-full py-3 bg-white text-black font-bold rounded-xl hover:bg-gray-200 transition-colors shadow-lg hover:shadow-white/20">
+               Continue
+           </button>
+       </div>
+   </div>
+
+   <script>
+       /**
+        * 3D Voxel Engine & Game Logic
+        */
+       const canvas = document.getElementById('gameCanvas');
+       const ctx = canvas.getContext('2d');
+       
+       // Game State
+       const state = {
+           width: window.innerWidth,
+           height: window.innerHeight,
+           fov: 800,
+           blocks: [],
+           particles: [],
+           camera: { x: 0, y: -150, z: -400, rotX: 0.3, rotY: 0 },
+           player: { x: 0, y: -100, z: -400, vy: 0, onGround: false },
+           selectedBlockType: 'grass',
+           settings: {
+               opacity: 0.9,
+               lighting: true,
+               sensitivity: 0.005
+           },
+           keys: { w: false, a: false, s: false, d: false, jump: false },
+           joystick: { active: false, dx: 0, dy: 0 }
+       };
+
+       // Block Types Configuration
+       const BLOCK_TYPES = {
+           grass: { top: '#4ade80', side: '#a16207', bottom: '#78350f' },
+           dirt: { top: '#a16207', side: '#a16207', bottom: '#78350f' },
+           stone: { top: '#9ca3af', side: '#6b7280', bottom: '#4b5563' },
+           wood: { top: '#78350f', side: '#92400e', bottom: '#78350f' },
+           diamond: { top: '#22d3ee', side: '#0891b2', bottom: '#164e63', glow: true }
+       };
+
+       // Initialize Canvas Size
+       function resize() {
+           canvas.width = window.innerWidth;
+           canvas.height = window.innerHeight;
+           state.width = canvas.width;
+           state.height = canvas.height;
+       }
+       window.addEventListener('resize', resize);
+       resize();
+
+       // --- 3D Math Helpers ---
+       function project(x, y, z) {
+           const scale = state.fov / (state.fov + z - state.camera.z);
+           const x2d = (x - state.camera.x) * scale + state.width / 2;
+           const y2d = (y - state.camera.y) * scale + state.height / 2;
+           return { x: x2d, y: y2d, scale: scale };
+       }
+
+       function rotateY(x, z, angle) {
+           const cos = Math.cos(angle);
+           const sin = Math.sin(angle);
+           return {
+               x: x * cos - z * sin,
+               z: x * sin + z * cos
+           };
+       }
+
+       // --- World Generation ---
+       function initWorld() {
+           // Create a simple terrain
+           for (let x = -5; x < 5; x++) {
+               for (let z = -5; z < 5; z++) {
+                   // Base layer
+                   state.blocks.push({ x: x * 50, y: 0, z: z * 50, type: 'grass' });
+                   // Random hills
+                   if (Math.random() > 0.7) {
+                       state.blocks.push({ x: x * 50, y: -50, z: z * 50, type: 'grass' });
+                   }
+                   // Bedrock
+                   state.blocks.push({ x: x * 50, y: 50, z: z * 50, type: 'stone' });
+               }
+           }
+           // Add some random floating blocks
+           for(let i=0; i<5; i++) {
+               state.blocks.push({
+                   x: (Math.random() * 400 - 200),
+                   y: -150 - Math.random() * 100,
+                   z: (Math.random() * 400 - 200),
+                   type: 'diamond'
+               });
+           }
+       }
+
+       // --- Rendering ---
+       function drawFace(points, color, brightness) {
+           ctx.beginPath();
+           ctx.moveTo(points[0].x, points[0].y);
+           for (let i = 1; i < points.length; i++) {
+               ctx.lineTo(points[i].x, points[i].y);
+           }
+           ctx.closePath();
+
+           // Lighting
+           let finalColor = color;
+           if (state.settings.lighting) {
+               // Simple hex darken
+               const r = parseInt(color.slice(1, 3), 16);
+               const g = parseInt(color.slice(3, 5), 16);
+               const b = parseInt(color.slice(5, 7), 16);
+               
+               const nr = Math.floor(r * brightness);
+               const ng = Math.floor(g * brightness);
+               const nb = Math.floor(b * brightness);
+               
+               finalColor = `rgb(${nr},${ng},${nb})`;
+           }
+
+           ctx.fillStyle = finalColor;
+           ctx.fill();
+           
+           // Stroke for voxel look
+           ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+           ctx.lineWidth = 1;
+           ctx.stroke();
+       }
+
+       function render() {
+           // Clear
+           ctx.fillStyle = '#111'; // Dark background
+           ctx.fillRect(0, 0, state.width, state.height);
+
+           // Sky Gradient
+           const grad = ctx.createLinearGradient(0, 0, 0, state.height);
+           grad.addColorStop(0, '#000');
+           grad.addColorStop(1, '#1e293b');
+           ctx.fillStyle = grad;
+           ctx.fillRect(0, 0, state.width, state.height);
+
+           // Sort blocks by distance (Painter's Algorithm)
+           // We calculate distance from camera to block center
+           const sortedBlocks = state.blocks.map(b => {
+               const dx = b.x - state.camera.x;
+               const dy = b.y - state.camera.y;
+               const dz = b.z - state.camera.z;
+               return { ...b, dist: dx*dx + dy*dy + dz*dz };
+           }).sort((a, b) => b.dist - a.dist);
+
+           // Draw Blocks
+           const blockSize = 25; // Half size for math
+
+           sortedBlocks.forEach(block => {
+               const type = BLOCK_TYPES[block.type];
+               
+               // 8 Corners of the cube
+               const corners = [
+                   { x: block.x - blockSize, y: block.y - blockSize, z: block.z - blockSize }, // 0: top-left-back
+                   { x: block.x + blockSize, y: block.y - blockSize, z: block.z - blockSize }, // 1: top-right-back
+                   { x: block.x + blockSize, y: block.y + blockSize, z: block.z - blockSize }, // 2: bottom-right-back
+                   { x: block.x - blockSize, y: block.y + blockSize, z: block.z - blockSize }, // 3: bottom-left-back
+                   { x: block.x - blockSize, y: block.y - blockSize, z: block.z + blockSize }, // 4: top-left-front
+                   { x: block.x + blockSize, y: block.y - blockSize, z: block.z + blockSize }, // 5: top-right-front
+                   { x: block.x + blockSize, y: block.y + blockSize, z: block.z + blockSize }, // 6: bottom-right-front
+                   { x: block.x - blockSize, y: block.y + blockSize, z: block.z + blockSize } // 7: bottom-left-front
+               ];
+
+               // Rotate corners based on camera rotation
+               const rotated = corners.map(c => {
+                   // Rotate around Y axis (camera yaw)
+                   const ry = rotateY(c.x - state.camera.x, c.z - state.camera.z, -state.camera.rotY);
+                   // Rotate around X axis (camera pitch) - simplified
+                   // We only rotate Y for this demo to keep it simple and performant on mobile
+                   return {
+                       x: ry.x + state.camera.x,
+                       y: c.y,
+                       z: ry.z + state.camera.z
+                   };
+               });
+
+               // Project to 2D
+               const proj = rotated.map(c => project(c.x, c.y, c.z));
+               const visible = proj.every(p => p.scale > 0.05);
+               if (!visible) return;
+
+               drawFace([proj[0], proj[1], proj[5], proj[4]], type.top, 1.0);
+               drawFace([proj[0], proj[4], proj[7], proj[3]], type.side, 0.8);
+               drawFace([proj[1], proj[2], proj[6], proj[5]], type.side, 0.7);
+           });
+
+           // HUD Overlay
+           ctx.fillStyle = 'rgba(255,255,255,0.12)';
+           ctx.fillRect(state.width - 260, 20, 240, 100);
+           ctx.fillStyle = '#fff';
+           ctx.font = '13px Inter, monospace';
+           ctx.fillText(`FPS: ${Math.round(state.fps)}`, state.width - 250, 45);
+           ctx.fillText(`X:${state.player.x.toFixed(0)} Y:${state.player.y.toFixed(0)} Z:${state.player.z.toFixed(0)}`, state.width - 250, 70);
+           ctx.fillText(`Selected: ${state.selectedBlockType}`, state.width - 250, 95);
+       }
+
+       function clamp(value, min, max) {
+           return Math.min(Math.max(value, min), max);
+       }
+
+       function getBlockTarget() {
+           const dir = {
+               x: Math.sin(state.camera.rotY),
+               z: Math.cos(state.camera.rotY)
+           };
+
+           const candidates = state.blocks
+               .map(block => {
+                   const dx = block.x - state.camera.x;
+                   const dz = block.z - state.camera.z;
+                   const dist = Math.sqrt(dx * dx + dz * dz);
+                   const dot = dx * dir.x + dz * dir.z;
+                   return { block, dist, dot };
+               })
+               .filter(item => item.dot > 0 && item.dist < 400)
+               .sort((a, b) => a.dist - b.dist);
+
+           return candidates.length ? candidates[0].block : null;
+       }
+
+       function destroyBlock() {
+           const target = getBlockTarget();
+           if (!target) return;
+           const index = state.blocks.indexOf(target);
+           if (index !== -1) state.blocks.splice(index, 1);
+       }
+
+       function placeBlock() {
+           const target = getBlockTarget();
+           const dir = {
+               x: Math.sin(state.camera.rotY),
+               z: Math.cos(state.camera.rotY)
+           };
+           let x = Math.round((state.player.x + dir.x * 80) / 50) * 50;
+           let y = Math.round(state.player.y / 50) * 50;
+           let z = Math.round((state.player.z + dir.z * 80) / 50) * 50;
+
+           if (target) {
+               x = target.x + Math.round(dir.x) * 50;
+               y = target.y;
+               z = target.z + Math.round(dir.z) * 50;
+           }
+
+           state.blocks.push({ x, y, z, type: state.selectedBlockType });
+       }
+
+       function update(time) {
+           const now = time || performance.now();
+           state.dt = Math.min(2, (now - state.lastTime) / 16.67);
+           state.lastTime = now;
+
+           const speed = 3.3 * state.dt;
+           let moveX = 0;
+           let moveZ = 0;
+
+           if (state.keys.w) moveZ += 1;
+           if (state.keys.s) moveZ -= 1;
+           if (state.keys.a) moveX -= 1;
+           if (state.keys.d) moveX += 1;
+
+           if (state.joystick.active) {
+               moveX += state.joystick.dx;
+               moveZ -= state.joystick.dy;
+           }
+
+           const length = Math.hypot(moveX, moveZ);
+           if (length > 0) {
+               moveX /= length;
+               moveZ /= length;
+           }
+
+           const sinY = Math.sin(state.camera.rotY);
+           const cosY = Math.cos(state.camera.rotY);
+
+           state.player.x += (moveZ * cosY + moveX * sinY) * speed;
+           state.player.z += (moveZ * sinY - moveX * cosY) * speed;
+
+           if (state.keys.jump && state.player.onGround) {
+               state.player.vy = -12;
+               state.player.onGround = false;
+           }
+
+           state.player.vy += 0.6 * state.dt;
+           state.player.y += state.player.vy;
+
+           const groundY = -120;
+           if (state.player.y > groundY) {
+               state.player.y = groundY;
+               state.player.vy = 0;
+               state.player.onGround = true;
+           }
+
+           state.camera.x = state.player.x;
+           state.camera.y = state.player.y - 20 + Math.sin(now * 0.002) * 2;
+           state.camera.z = state.player.z - 120;
+
+           render();
+           state.fps = 1000 / Math.max(1, now - state.fpsTime);
+           state.fpsTime = now;
+
+           requestAnimationFrame(update);
+       }
+
+       function bindUI() {
+           const slots = document.querySelectorAll('.slot');
+           slots.forEach(slot => {
+               slot.addEventListener('click', () => {
+                   slots.forEach(s => s.classList.remove('active'));
+                   slot.classList.add('active');
+                   state.selectedBlockType = slot.dataset.type;
+                   document.getElementById('current-block-name').textContent = slot.dataset.name;
+                   document.getElementById('current-block-icon').className = `w-3 h-3 rounded-sm shadow-[0_0_10px_rgba(34,197,94,0.8)] ${slot.dataset.color}`;
+               });
+           });
+
+           document.getElementById('btn-destroy').addEventListener('click', destroyBlock);
+           document.getElementById('btn-place').addEventListener('click', placeBlock);
+           document.getElementById('btn-jump').addEventListener('click', () => {
+               if (state.player.onGround) {
+                   state.player.vy = -12;
+                   state.player.onGround = false;
+               }
+           });
+
+           document.getElementById('btn-settings').addEventListener('click', () => {
+               const modal = document.getElementById('settings-modal');
+               modal.classList.remove('opacity-0', 'pointer-events-none');
+               modal.classList.add('opacity-100');
+           });
+
+           document.getElementById('btn-continue').addEventListener('click', () => {
+               const modal = document.getElementById('settings-modal');
+               modal.classList.add('opacity-0');
+               modal.classList.add('pointer-events-none');
+           });
+
+           const opacitySlider = document.getElementById('ui-opacity');
+           const opacityVal = document.getElementById('opacity-val');
+           opacitySlider.addEventListener('input', () => {
+               state.settings.opacity = opacitySlider.value / 100;
+               opacityVal.textContent = `${opacitySlider.value}%`;
+               document.getElementById('ui-layer').style.opacity = state.settings.opacity;
+           });
+
+           const lightingBtn = document.getElementById('toggle-lighting');
+           lightingBtn.addEventListener('click', () => {
+               state.settings.lighting = !state.settings.lighting;
+               const knob = lightingBtn.querySelector('div');
+               if (state.settings.lighting) {
+                   lightingBtn.classList.add('bg-green-500');
+                   lightingBtn.classList.remove('bg-gray-500');
+                   knob.style.transform = 'translateX(16px)';
+               } else {
+                   lightingBtn.classList.remove('bg-green-500');
+                   lightingBtn.classList.add('bg-gray-500');
+                   knob.style.transform = 'translateX(0)';
+               }
+           });
+
+           const sensitivitySlider = document.getElementById('sensitivity');
+           sensitivitySlider.addEventListener('input', () => {
+               state.settings.sensitivity = parseFloat(sensitivitySlider.value) * 0.0018;
+           });
+
+           window.addEventListener('keydown', e => {
+               switch (e.key.toLowerCase()) {
+                   case 'w': state.keys.w = true; break;
+                   case 'a': state.keys.a = true; break;
+                   case 's': state.keys.s = true; break;
+                   case 'd': state.keys.d = true; break;
+                   case ' ': state.keys.jump = true; break;
+               }
+           });
+
+           window.addEventListener('keyup', e => {
+               switch (e.key.toLowerCase()) {
+                   case 'w': state.keys.w = false; break;
+                   case 'a': state.keys.a = false; break;
+                   case 's': state.keys.s = false; break;
+                   case 'd': state.keys.d = false; break;
+                   case ' ': state.keys.jump = false; break;
+               }
+           });
+
+           canvas.addEventListener('click', () => {
+               canvas.requestPointerLock?.();
+           });
+
+           window.addEventListener('mousemove', e => {
+               if (document.pointerLockElement === canvas) {
+                   state.camera.rotY += e.movementX * state.settings.sensitivity;
+                   state.camera.rotX = clamp(state.camera.rotX - e.movementY * state.settings.sensitivity * 0.9, -1.3, 1.3);
+               }
+           });
+
+           canvas.addEventListener('mousedown', e => {
+               if (e.button === 0) destroyBlock();
+               if (e.button === 2) placeBlock();
+           });
+           canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+           const joystickZone = document.getElementById('joystick-zone');
+           const joystickKnob = document.getElementById('joystick-knob');
+           let startX = 0;
+           let startY = 0;
+
+           joystickZone.addEventListener('pointerdown', event => {
+               state.joystick.active = true;
+               startX = event.clientX;
+               startY = event.clientY;
+               joystickZone.setPointerCapture(event.pointerId);
+           });
+
+           joystickZone.addEventListener('pointermove', event => {
+               if (!state.joystick.active) return;
+               const dx = event.clientX - startX;
+               const dy = event.clientY - startY;
+               const maxDist = 50;
+               const clampedX = Math.max(-maxDist, Math.min(maxDist, dx));
+               const clampedY = Math.max(-maxDist, Math.min(maxDist, dy));
+               state.joystick.dx = clampedX / maxDist;
+               state.joystick.dy = clampedY / maxDist;
+               joystickKnob.style.transform = `translate(${clampedX}px, ${clampedY}px)`;
+           });
+
+           joystickZone.addEventListener('pointerup', event => {
+               state.joystick.active = false;
+               state.joystick.dx = 0;
+               state.joystick.dy = 0;
+               joystickKnob.style.transform = 'translate(-50%, -50%)';
+               joystickZone.releasePointerCapture(event.pointerId);
+           });
+       }
+
+       function init() {
+           initWorld();
+           bindUI();
+           state.fps = 60;
+           state.fpsTime = performance.now();
+           state.lastTime = performance.now();
+           update(state.lastTime);
+       }
+
+       init();
+   </script>
+</body>
+</html>
